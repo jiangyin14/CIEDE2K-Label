@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CIEDE2000 色差计算器</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      background: linear-gradient(135deg, #161b22, #0d1117);
+      border-bottom: 1px solid #21262d;
+      padding: 18px 24px;
+      text-align: center;
+    }
+    header h1 { font-size: 1.6rem; color: #58a6ff; letter-spacing: 0.5px; }
+    header p  { color: #8b949e; margin-top: 5px; font-size: 0.875rem; }
+
+    /* ── Layout ─────────────────────────────────────────────────────── */
+    .workspace {
+      display: flex;
+      gap: 16px;
+      padding: 20px;
+      flex: 1;
+      overflow: auto;
+    }
+
+    /* ── Image Panel ─────────────────────────────────────────────────── */
+    .panel {
+      flex: 1;
+      min-width: 0;
+      background: #161b22;
+      border: 1px solid #21262d;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      background: #21262d;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-header .badge {
+      display: inline-block;
+      background: #1f6feb;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 20px;
+    }
+    .panel-header h2 { font-size: 0.95rem; color: #e6edf3; }
+
+    /* Upload area */
+    .upload-zone {
+      margin: 14px;
+      border: 2px dashed #30363d;
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      user-select: none;
+    }
+    .upload-zone:hover,
+    .upload-zone.drag-over { border-color: #58a6ff; background: rgba(88,166,255,0.05); }
+    .upload-zone input[type="file"] { display: none; }
+    .upload-zone .up-icon { font-size: 1.6rem; }
+    .upload-zone p { font-size: 0.8rem; color: #8b949e; margin-top: 4px; }
+
+    /* Canvas container */
+    .canvas-wrap {
+      flex: 1;
+      margin: 0 14px;
+      background: #0d1117;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 120px;
+      position: relative;
+    }
+    .canvas-wrap canvas {
+      max-width: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+    .canvas-empty {
+      color: #484f58;
+      font-size: 0.8rem;
+      pointer-events: none;
+    }
+
+    /* Region info */
+    .region-info {
+      margin: 10px 14px 14px;
+      background: #0d1117;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.8rem;
+      min-height: 56px;
+      line-height: 1.6;
+    }
+    .region-info .ri-label {
+      font-size: 0.7rem;
+      color: #8b949e;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .swatch {
+      display: inline-block;
+      width: 13px; height: 13px;
+      border-radius: 3px;
+      border: 1px solid #30363d;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+
+    /* ── Action bar ──────────────────────────────────────────────────── */
+    .action-bar {
+      padding: 14px 20px 20px;
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    #calc-btn {
+      background: linear-gradient(135deg, #238636, #2ea043);
+      color: #fff;
+      border: none;
+      padding: 11px 28px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.15s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    #calc-btn:hover:not(:disabled) { opacity: 0.88; transform: translateY(-1px); }
+    #calc-btn:disabled { background: #21262d; color: #484f58; cursor: not-allowed; transform: none; }
+
+    /* Result card */
+    #result-card {
+      flex: 1;
+      min-width: 260px;
+      background: #161b22;
+      border: 1px solid #21262d;
+      border-radius: 10px;
+      padding: 14px 18px;
+      display: none;
+    }
+    #result-card.visible { display: block; }
+
+    .result-label { font-size: 0.72rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; }
+    .delta-e {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: #58a6ff;
+      line-height: 1.1;
+      margin: 4px 0 8px;
+    }
+    .color-compare {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .cc-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+    }
+    .cc-swatch {
+      width: 36px; height: 36px;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+      flex-shrink: 0;
+    }
+    .cc-sep { font-size: 1.4rem; color: #484f58; }
+    .interp {
+      font-size: 0.78rem;
+      color: #8b949e;
+      border-top: 1px solid #21262d;
+      padding-top: 7px;
+    }
+
+    /* ── Hint ────────────────────────────────────────────────────────── */
+    .hint {
+      text-align: center;
+      font-size: 0.75rem;
+      color: #484f58;
+      padding: 2px 20px 14px;
+    }
+
+    /* ── Responsive ──────────────────────────────────────────────────── */
+    @media (max-width: 680px) {
+      .workspace { flex-direction: column; }
+      .action-bar { flex-direction: column; }
+      #result-card { min-width: unset; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CIEDE2000 色差计算器</h1>
+    <p>在两张图片上分别框选区域 · 计算所选区域平均颜色的 CIEDE2000 色差值 (ΔE₀₀)</p>
+  </header>
+
+  <div class="workspace">
+    <!-- Panel 1 -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="badge">1</span>
+        <h2>图片 1</h2>
+      </div>
+      <div class="upload-zone" id="zone1">
+        <input type="file" id="file1" accept="image/*" />
+        <div class="up-icon">🖼️</div>
+        <p>点击或拖放图片到此处</p>
+      </div>
+      <div class="canvas-wrap" id="wrap1">
+        <span class="canvas-empty" id="empty1">上传图片后，拖动鼠标框选区域</span>
+        <canvas id="canvas1"></canvas>
+      </div>
+      <div class="region-info" id="info1">
+        <div class="ri-label">选区信息</div>
+        <div id="infoText1">未选择区域</div>
+      </div>
+    </div>
+
+    <!-- Panel 2 -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="badge" style="background:#8250df;">2</span>
+        <h2>图片 2</h2>
+      </div>
+      <div class="upload-zone" id="zone2">
+        <input type="file" id="file2" accept="image/*" />
+        <div class="up-icon">🖼️</div>
+        <p>点击或拖放图片到此处</p>
+      </div>
+      <div class="canvas-wrap" id="wrap2">
+        <span class="canvas-empty" id="empty2">上传图片后，拖动鼠标框选区域</span>
+        <canvas id="canvas2"></canvas>
+      </div>
+      <div class="region-info" id="info2">
+        <div class="ri-label">选区信息</div>
+        <div id="infoText2">未选择区域</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="hint">按住鼠标左键在图片上拖动以框选区域，框选完成后点击「计算」</p>
+
+  <div class="action-bar">
+    <button id="calc-btn" disabled>计算 CIEDE2000 色差</button>
+    <div id="result-card">
+      <div class="result-label">CIEDE2000 色差 (ΔE₀₀)</div>
+      <div class="delta-e" id="deltaE">—</div>
+      <div class="color-compare" id="colorCompare"></div>
+      <div class="interp" id="interp"></div>
+    </div>
+  </div>
+
+  <script>
+  'use strict';
+
+  // ──────────────────────────────────────────────────────────────────────────
+  //  ImageCanvas – manages one panel's canvas, drag-selection and RGB readout
+  // ──────────────────────────────────────────────────────────────────────────
+  class ImageCanvas {
+    constructor(canvasId, infoTextId, emptyId) {
+      this.canvas    = document.getElementById(canvasId);
+      this.ctx       = this.canvas.getContext('2d', { willReadFrequently: true });
+      this.infoText  = document.getElementById(infoTextId);
+      this.emptyEl   = document.getElementById(emptyId);
+
+      /** @type {HTMLImageElement|null} */
+      this.img       = null;
+      this.selection = null;   // { x, y, w, h } in canvas pixels
+      this.avgRGB    = null;   // [r, g, b]
+
+      this._drawing  = false;
+      this._sx = 0; this._sy = 0;   // drag start (canvas coords)
+
+      this._bind();
+    }
+
+    // ── Public API ──────────────────────────────────────────────────────────
+
+    loadFile(file) {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          this.img = img;
+          this._resizeCanvas();
+          this._redraw();
+          this.canvas.style.display = 'block';
+          this.emptyEl.style.display = 'none';
+          this.selection = null;
+          this.avgRGB    = null;
+          this.infoText.textContent = '拖动鼠标框选区域';
+          _updateBtn();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // ── Private helpers ─────────────────────────────────────────────────────
+
+    _resizeCanvas() {
+      const MAX_W = 640, MAX_H = 480;
+      const ratio = Math.min(MAX_W / this.img.width, MAX_H / this.img.height, 1);
+      this.canvas.width  = Math.round(this.img.width  * ratio);
+      this.canvas.height = Math.round(this.img.height * ratio);
+    }
+
+    /** Convert a MouseEvent into canvas-coordinate { x, y }. */
+    _pos(e) {
+      const r = this.canvas.getBoundingClientRect();
+      const sx = this.canvas.width  / r.width;
+      const sy = this.canvas.height / r.height;
+      return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+    }
+
+    _redraw() {
+      this.ctx.drawImage(this.img, 0, 0, this.canvas.width, this.canvas.height);
+    }
+
+    _drawRect(x, y, w, h, committed = false) {
+      this.ctx.save();
+      this.ctx.strokeStyle = committed ? '#f78166' : '#3fb950';
+      this.ctx.lineWidth   = 2;
+      this.ctx.setLineDash(committed ? [] : [6, 3]);
+      this.ctx.strokeRect(x, y, w, h);
+      this.ctx.fillStyle = committed ? 'rgba(247,129,102,0.15)' : 'rgba(63,185,80,0.12)';
+      this.ctx.fillRect(x, y, w, h);
+      this.ctx.restore();
+    }
+
+    _avgRGB(x, y, w, h) {
+      x = Math.max(0, Math.round(x));
+      y = Math.max(0, Math.round(y));
+      w = Math.min(Math.round(w), this.canvas.width  - x);
+      h = Math.min(Math.round(h), this.canvas.height - y);
+      if (w <= 0 || h <= 0) return [0, 0, 0];
+      const px = this.ctx.getImageData(x, y, w, h).data;
+      let r = 0, g = 0, b = 0;
+      const n = px.length / 4;
+      for (let i = 0; i < px.length; i += 4) { r += px[i]; g += px[i+1]; b += px[i+2]; }
+      return [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+    }
+
+    _showInfo() {
+      const [r, g, b] = this.avgRGB;
+      const hex = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+      this.infoText.innerHTML =
+        `<span class="swatch" style="background:rgb(${r},${g},${b})"></span>` +
+        `平均色：rgb(${r},\u202F${g},\u202F${b}) / ${hex}<br>` +
+        `选区大小：${this.selection.w}\u202F×\u202F${this.selection.h}\u202Fpx`;
+    }
+
+    _bind() {
+      const cv = this.canvas;
+
+      cv.addEventListener('mousedown', e => {
+        if (!this.img) return;
+        e.preventDefault();
+        const p = this._pos(e);
+        this._sx = p.x; this._sy = p.y;
+        this._drawing = true;
+      });
+
+      cv.addEventListener('mousemove', e => {
+        if (!this._drawing) return;
+        const p = this._pos(e);
+        this._redraw();
+        this._drawRect(this._sx, this._sy, p.x - this._sx, p.y - this._sy);
+      });
+
+      const finish = e => {
+        if (!this._drawing) return;
+        this._drawing = false;
+        const p = this._pos(e);
+
+        const sx = Math.min(this._sx, p.x);
+        const sy = Math.min(this._sy, p.y);
+        const sw = Math.abs(p.x - this._sx);
+        const sh = Math.abs(p.y - this._sy);
+
+        if (sw < 2 || sh < 2) {
+          this._redraw();
+          this.infoText.textContent = '区域过小，请重新框选';
+          return;
+        }
+
+        this.selection = { x: Math.round(sx), y: Math.round(sy), w: Math.round(sw), h: Math.round(sh) };
+        this.avgRGB    = this._avgRGB(sx, sy, sw, sh);
+        this._redraw();
+        this._drawRect(sx, sy, sw, sh, true);
+        this._showInfo();
+        _updateBtn();
+      };
+
+      cv.addEventListener('mouseup',    finish);
+      cv.addEventListener('mouseleave', e => { if (this._drawing) { this._drawing = false; this._redraw(); } });
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  //  Initialisation
+  // ──────────────────────────────────────────────────────────────────────────
+
+  // Initially hide canvases
+  document.getElementById('canvas1').style.display = 'none';
+  document.getElementById('canvas2').style.display = 'none';
+
+  const ic1 = new ImageCanvas('canvas1', 'infoText1', 'empty1');
+  const ic2 = new ImageCanvas('canvas2', 'infoText2', 'empty2');
+
+  // File input listeners
+  document.getElementById('file1').addEventListener('change', e => {
+    if (e.target.files[0]) ic1.loadFile(e.target.files[0]);
+  });
+  document.getElementById('file2').addEventListener('change', e => {
+    if (e.target.files[0]) ic2.loadFile(e.target.files[0]);
+  });
+
+  // Upload zone click
+  document.getElementById('zone1').addEventListener('click', () => document.getElementById('file1').click());
+  document.getElementById('zone2').addEventListener('click', () => document.getElementById('file2').click());
+
+  // Drag-and-drop for upload zones
+  [['zone1', ic1], ['zone2', ic2]].forEach(([id, ic]) => {
+    const zone = document.getElementById(id);
+    zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('image/')) ic.loadFile(file);
+    });
+  });
+
+  function _updateBtn() {
+    document.getElementById('calc-btn').disabled = !(ic1.avgRGB && ic2.avgRGB);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  //  Calculate button
+  // ──────────────────────────────────────────────────────────────────────────
+
+  document.getElementById('calc-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('calc-btn');
+    btn.disabled = true;
+    btn.textContent = '计算中…';
+
+    try {
+      const resp = await fetch('/calculate', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ rgb1: ic1.avgRGB, rgb2: ic2.avgRGB }),
+      });
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+
+      const [r1, g1, b1] = data.rgb1;
+      const [r2, g2, b2] = data.rgb2;
+      const [L1, a1, bv1] = data.lab1;
+      const [L2, a2, bv2] = data.lab2;
+
+      document.getElementById('deltaE').textContent = data.delta_e.toFixed(4);
+
+      document.getElementById('colorCompare').innerHTML =
+        `<div class="cc-item">
+           <div class="cc-swatch" style="background:rgb(${r1},${g1},${b1})"></div>
+           <div>图片 1<br>rgb(${r1},\u202F${g1},\u202F${b1})<br>
+                L*\u202F${L1.toFixed(1)}&ensp;a*\u202F${a1.toFixed(1)}&ensp;b*\u202F${bv1.toFixed(1)}</div>
+         </div>
+         <span class="cc-sep">↔</span>
+         <div class="cc-item">
+           <div class="cc-swatch" style="background:rgb(${r2},${g2},${b2})"></div>
+           <div>图片 2<br>rgb(${r2},\u202F${g2},\u202F${b2})<br>
+                L*\u202F${L2.toFixed(1)}&ensp;a*\u202F${a2.toFixed(1)}&ensp;b*\u202F${bv2.toFixed(1)}</div>
+         </div>`;
+
+      document.getElementById('interp').textContent = _interpret(data.delta_e);
+      document.getElementById('result-card').classList.add('visible');
+    } catch (err) {
+      alert('计算失败：' + err.message);
+    } finally {
+      btn.textContent = '计算 CIEDE2000 色差';
+      _updateBtn();
+    }
+  });
+
+  function _interpret(de) {
+    if (de < 1)    return '色差几乎不可察觉（ΔE < 1）';
+    if (de < 2)    return '仅专业人员能察觉的微小色差（1 ≤ ΔE < 2）';
+    if (de < 3.5)  return '业余人员可察觉的小色差（2 ≤ ΔE < 3.5）';
+    if (de < 5)    return '较明显但尚可接受的色差（3.5 ≤ ΔE < 5）';
+    if (de < 12)   return '明显色差，通常需要校色（5 ≤ ΔE < 12）';
+    return '颜色差异显著，属不同色系（ΔE ≥ 12）';
+  }
+  </script>
+</body>
+</html>
